@@ -1,0 +1,31 @@
+// Usage: node summarize.mjs <siteDir>  -> prints a compact markdown summary of site.json + page data (also writes summary.md)
+import fs from 'node:fs';
+import path from 'node:path';
+const dir = process.argv[2];
+const S = JSON.parse(fs.readFileSync(path.join(dir, 'site.json'), 'utf8'));
+const pages = S.pages.map(p => { const f = path.join(dir, 'pages', p.slug, 'data.json'); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : p; });
+const ok = pages.filter(p => p.tokens);
+const L = [];
+const pr = (...a) => L.push(a.join(' '));
+pr(`# ${S.domain} (taste-deep)`); pr(`Pages tried: ${pages.length}, measured: ${ok.length}. Blocked: ${pages.filter(p => p.blocked).map(p => p.url + ' [' + p.status + ' ' + (p.title || '').slice(0, 30) + ']').join('; ') || 'none'}`);
+pr('\n## Pages');
+for (const p of pages) pr(`- ${p.slug}: ${p.finalUrl || p.url} | status ${p.status} | h ${p.tokens ? p.tokens.h : '-'}px | scroll steps ${p.scrollSteps || '-'} | overlays removed ${p.removedOverlays || 0}${p.errors && p.errors.length ? ' | errs: ' + p.errors.slice(0, 3).join(' ; ') : ''}`);
+// system values: appear on >=2 pages
+const tally = (get) => { const m = new Map(); for (const p of ok) { const seen = new Set((get(p.tokens) || []).map(x => x[0])); for (const v of seen) m.set(v, (m.get(v) || 0) + 1); } return [...m].filter(([v, c]) => c >= 2 && ok.length >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([v, c]) => `${v} (${c}/${ok.length})`); };
+pr('\n## System tokens (SYS = on 2+ pages)');
+for (const [name, get] of [['fonts', t => t.fam], ['sizes', t => t.sizes], ['radii', t => t.radii], ['shadows', t => t.shadows], ['spacing', t => t.spacing], ['transitions', t => t.trans], ['tracking', t => t.tracking]]) pr(`- SYS ${name}: ${tally(get).join(' | ') || '(none repeated or single page)'}`);
+const h = ok[0];
+if (h) { pr('\n## Home tokens'); const t = h.tokens; pr(`- bg area: ${t.bgArea.map(x => x.join(' ') + '%').join(', ')}`); pr(`- text: ${t.text.map(x => x.join(' x')).join(', ')}`); pr(`- fonts: ${t.fam.map(x => x.join(' x')).join(', ')} | weights: ${t.weights.map(x => x.join(' x')).join(', ')}`); pr(`- sizes: ${t.sizes.map(x => x.join(' x')).join(', ')}`); pr(`- headings: ${Object.entries(t.H).map(([k, v]) => k + ' ' + v).join(' || ')}`); pr(`- tracking: ${t.tracking.map(x => x.join(' x')).join(', ')}`); pr(`- radii: ${t.radii.map(x => x.join(' x')).join(', ')} | shadows: ${t.shadows.map(x => x[0] + ' x' + x[1]).join(' ; ') || 'none'}`); pr(`- spacing: ${t.spacing.map(x => x.join('x')).join(', ')} | grid: ${t.grid} | maxw: ${t.maxw.join(',')}`); pr(`- buttons: ${t.buttons.slice(0, 3).map(x => x[0] + ' x' + x[1]).join(' ;; ')}`); pr(`- focus-visible css: ${t.fv} | reduced-motion css: ${t.rm} | color-scheme: ${t.colorScheme} | scroll-snap: ${t.scrollSnap}`); }
+pr('\n## Section recipes (top to bottom)');
+for (const p of ok) { pr(`### ${p.slug} (${p.tokens.h}px)`); for (const s of (p.sections || []).slice(0, 18)) pr(`- ${s.kind} y${s.top} h${s.h} bg ${s.bg} | ${s.layout || ''} | ${s.heading ? '"' + s.heading + '" ' + s.hSize + ' ' + s.hAlign : ''} | img ${s.imgs ?? ''} vid ${s.video ?? ''} links ${s.links ?? ''} btn ${s.buttons ?? ''}${s.form ? ' form' : ''}${s.pos ? ' pos ' + s.pos : ''}`); }
+pr('\n## Motion');
+for (const p of ok) { pr(`### ${p.slug}`); pr(`- libs: ${p.libs ? p.libs.globals.join(',') + ' | scripts ' + p.libs.scripts.join(',') + ' | videos ' + p.libs.videos + ' autoplay ' + p.libs.autoplayVideos + ' canvas ' + p.libs.canvases + ' svgAnim ' + p.libs.svgAnimate : '-'}`); pr(`- sticky header across scroll: ${JSON.stringify(p.stickyHeader || null)}`); pr(`- fixed/sticky: ${(p.fixedEls || []).join(', ') || 'none'}`); for (const a of (p.animations || []).slice(0, 8)) pr(`- anim ${a.type} ${a.name} [${a.props}] dur ${a.dur} ease ${a.ease}${a.scrollDriven ? ' SCROLL-DRIVEN' : ''} x${a.seen}`); for (const m of (p.mutations || []).slice(0, 8)) pr(`- JS style writes ${m.el} h${m.h}: ${m.n} writes [${m.props.slice(0, 6).join(',')}] scrollY ${m.scrollRange.join('-')} | first "${(m.first || '').slice(0, 70)}" -> last "${(m.last || '').slice(0, 70)}"`); for (const v of (p.videoBehaviour || [])) pr(`- video #${v.idx} ${v.duration}s: ${v.kind} (${v.distinctTimes} distinct times, paused ${v.pausedShare})`); for (const r of (p.reactive || []).slice(0, 8)) pr(`- scroll-reactive ${r.el} h${r.h}: ${r.props.join(', ')} | e.g. ${r.ex.map(e => 's' + e.step + ':' + (e.tr || '-') + '/' + e.op + (e.f ? '/' + e.f : '') + (e.cp ? '/' + e.cp : '')).join(' -> ')}`); }
+pr('\n## Hover');
+for (const p of ok) { if (!p.hover) continue; pr(`### ${p.slug}`); for (const x of p.hover) pr(`- ${x.cat}${x.size ? ' ' + x.size : ''}: ${x.error ? 'ERR ' + x.error : (Object.entries(x.changes).map(([k, v]) => k + ' ' + v).join('; ') || 'no style change') + (Object.keys(x.childChanges || {}).length ? ' | img: ' + Object.entries(x.childChanges).map(([k, v]) => k + ' ' + v).join('; ') : '') + ' | trans ' + (x.transition || '').slice(0, 70) + (x.animations && x.animations.length ? ' | anim ' + x.animations.join(' ') : '')}`); }
+pr('\n## Clicks');
+for (const p of ok) { if (!p.clicks) continue; pr(`### ${p.slug}`); for (const x of p.clicks) pr(`- ${x.label}${x.mode === 'hover' ? ' (opened on HOVER)' : ''} "${(x.text || '').replace(/\s+/g, ' ')}": ${x.error ? 'ERR ' + x.error : (x.urlChanged ? 'NAVIGATED; ' : '') + (x.newBlocks || []).map(b => `${b.tag} ${b.w}x${b.h}@${b.x},${b.y} bg ${b.bg} r ${b.radius} ${b.shadow ? 'sh ' + b.shadow : ''} "${b.text.slice(0, 40)}"`).join(' / ') + (x.animations && x.animations.length ? ' | anim ' + x.animations.slice(0, 2).join(' ') : '')}`); }
+pr('\n## Focus + forms');
+for (const p of ok) { if (p.focus && p.focus.length) pr(`- ${p.slug} focus: ${[...new Set(p.focus.map(f => f.outline + ' off ' + f.offset + (f.shadow ? ' sh ' + f.shadow : '')))].join(' ; ')}`); if (p.form) pr(`- ${p.slug} email field: resting ${p.form.resting} | focus ${p.form.focus} | invalid ${p.form.invalid}`); }
+pr('\n## Responsive');
+for (const [k, r] of Object.entries(S.responsive || {})) pr(`- ${k}: 375 ${JSON.stringify(r.m)} | menu ${JSON.stringify(r.menu)} | 768 ${JSON.stringify(r.t)}`);
+const out = L.join('\n'); fs.writeFileSync(path.join(dir, 'summary.md'), out); console.log(out);
